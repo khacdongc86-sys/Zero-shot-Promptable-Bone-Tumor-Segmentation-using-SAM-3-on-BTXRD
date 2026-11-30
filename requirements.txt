@@ -1,0 +1,14 @@
+# Python >= 3.10, CUDA GPU recommended (Colab T4 is enough at float32)
+torch>=2.5
+torchvision
+transformers>=5.0.0      # needs Sam3Model / Sam3TrackerModel; else: pip install -U git+https://github.com/huggingface/transformers
+accelerate
+huggingface_hub
+numpy
+scipy
+opencv-python-headless
+scikit-image
+pandas
+openpyxl
+matplotlib
+pyyaml

@@ -1,0 +1,49 @@
+# Ablations / hyper-parameter experiments on SAM 3 (rubric item 4).
+# All share one model load per model type; image embeddings are cached.
+run_name: ablations
+out_dir: results
+seed: 42
+dtype: float32
+preproc: none
+save_masks: false
+data:
+  index: data/processed/index.csv
+  limit: 600            # stratified-free random subset; set null for all images
+  normals_for_text: 300
+
+experiments:
+  # A1. Number / type of point prompts
+  - {name: abl_pt_1pos,        model: sam3_pvs, prompt: point, n_pos: 1, n_neg: 0, strategy: center, selects: [score, first, largest, oracle]}
+  - {name: abl_pt_3pos,        model: sam3_pvs, prompt: point, n_pos: 3, n_neg: 0, strategy: center, selects: [score, oracle]}
+  - {name: abl_pt_5pos,        model: sam3_pvs, prompt: point, n_pos: 5, n_neg: 0, strategy: center, selects: [score, oracle]}
+  - {name: abl_pt_3pos_2neg,   model: sam3_pvs, prompt: point, n_pos: 3, n_neg: 2, strategy: center, selects: [score, oracle]}
+  - {name: abl_pt_1rand,       model: sam3_pvs, prompt: point, n_pos: 1, n_neg: 0, strategy: random, selects: [score, oracle]}
+  - {name: abl_pt_1pos_single, model: sam3_pvs, prompt: point, n_pos: 1, n_neg: 0, strategy: center, multimask: false}
+
+  # A2. Box quality (simulated imprecise boxes)
+  - {name: abl_box_tight,   model: sam3_pvs, prompt: box, expand: 0.0,  jitter: 0.0, selects: [score]}
+  - {name: abl_box_exp05,   model: sam3_pvs, prompt: box, expand: 0.05, jitter: 0.0, selects: [score]}
+  - {name: abl_box_exp10,   model: sam3_pvs, prompt: box, expand: 0.10, jitter: 0.0, selects: [score]}
+  - {name: abl_box_exp20,   model: sam3_pvs, prompt: box, expand: 0.20, jitter: 0.0, selects: [score]}
+  - {name: abl_box_jit10,   model: sam3_pvs, prompt: box, expand: 0.0,  jitter: 0.10, selects: [score]}
+  - {name: abl_box_single,  model: sam3_pvs, prompt: box, multimask: false}
+  - {name: abl_box_point,   model: sam3_pvs, prompt: box+point, selects: [score]}
+
+  # A3. Text prompt wording x confidence threshold x output mode
+  - name: abl_text
+    model: sam3_text
+    prompt: text
+    texts: ["bone tumor", "tumor", "bone lesion", "lesion", "abnormal bone mass", "osteolytic lesion"]
+    thresholds: [0.05, 0.1, 0.2, 0.3, 0.4, 0.5]
+    modes: [all, top1]
+
+  # A4. Pre-processing (contrast enhancement), same prompts as the main run
+  - {name: abl_clahe_point, model: sam3_pvs, prompt: point, n_pos: 1, strategy: center, preproc: clahe, selects: [score]}
+  - {name: abl_clahe_box,   model: sam3_pvs, prompt: box, preproc: clahe, selects: [score]}
+  - name: abl_clahe_text
+    model: sam3_text
+    prompt: text
+    preproc: clahe
+    texts: ["bone tumor"]
+    thresholds: [0.1, 0.3, 0.5]
+    modes: [all, top1]

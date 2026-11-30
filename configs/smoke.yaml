@@ -1,0 +1,13 @@
+# Pipeline smoke test WITHOUT GPU / downloads (dummy models). Not for results.
+run_name: smoke
+out_dir: results
+seed: 42
+save_masks: true
+data:
+  index: data/processed/index.csv
+  limit: 20
+  normals_for_text: 5
+experiments:
+  - {name: dummy_point, model: dummy_pvs, prompt: point, n_pos: 3, n_neg: 1, selects: [score, oracle]}
+  - {name: dummy_box,   model: dummy_pvs, prompt: box, expand: 0.1, selects: [score]}
+  - {name: dummy_text,  model: dummy_text, prompt: text, texts: ["bone tumor"], thresholds: [0.3, 0.5], modes: [all, top1]}
