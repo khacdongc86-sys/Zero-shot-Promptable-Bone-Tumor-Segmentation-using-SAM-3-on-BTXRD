@@ -53,6 +53,10 @@ def load_runs(runs: list[str]) -> pd.DataFrame:
     for c in VARIANT_COLS:
         if c not in df:
             df[c] = np.nan
+    # "score" is the default and is not shown; "first" is shown unless it is the
+    # only selection the experiment has (multimask=False) -> no two variants share a name
+    n_sel = df.groupby("exp")["select"].nunique(dropna=True).to_dict()
+
     def vname(r):
         parts = [r.exp]
         if isinstance(r.text, str):
@@ -61,7 +65,8 @@ def load_runs(runs: list[str]) -> pd.DataFrame:
             parts.append(f"t={r.threshold:g}")
         if isinstance(r["mode"], str) and r["mode"] != "all":
             parts.append(r["mode"])
-        if isinstance(r.select, str) and r.select not in ("score", "first"):
+        if isinstance(r.select, str) and r.select != "score" and \
+                not (r.select == "first" and n_sel.get(r.exp, 1) == 1):
             parts.append(f"sel={r.select}")
         return " ".join(parts)
     df["variant"] = df.apply(vname, axis=1)
@@ -198,8 +203,8 @@ def failure_factors(t: pd.DataFrame, variants: list[str]) -> str:
 def wilcoxon_pairs(t: pd.DataFrame, pairs: list[tuple[str, str]]) -> str:
     lines = ["| A | B | n | mean ΔDice (A−B) | Wilcoxon p |", "|---|---|---|---|---|"]
     for a, b in pairs:
-        da = t[t.variant == a].set_index("image_id").dice
-        db = t[t.variant == b].set_index("image_id").dice
+        da = t[t.variant == a].groupby("image_id").dice.mean()   # 1 value per image
+        db = t[t.variant == b].groupby("image_id").dice.mean()
         common = da.index.intersection(db.index)
         if len(common) < 5:
             continue
@@ -313,7 +318,7 @@ def main():
     if args.focus:
         focus = args.focus
     else:  # best SAM 3 variant per prompt type
-        s3 = mt[mt.Model.str.startswith("sam3")]
+        s3 = mt[mt.Model.str.startswith("sam3") & ~mt.Variant.str.contains("sel=")]   # what the model really outputs, not oracle
         if s3.empty:
             s3 = mt
         focus = s3.sort_values("_dice", ascending=False).groupby("Prompt").head(1).Variant.tolist()

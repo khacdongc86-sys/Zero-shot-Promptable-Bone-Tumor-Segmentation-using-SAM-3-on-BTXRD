@@ -4,6 +4,10 @@ Picks the K worst cases (lowest Dice) inside each difficulty group
 (small / blurry / juxtacortical) plus K best cases for contrast.
 Needs ``save_masks: true`` in the config used for run_eval.
 
+By default the gallery uses the variant whose masks were saved (first variant of the
+experiment: point/box -> select=score, text -> first text, lowest threshold, mode=all),
+so every drawn mask matches the Dice printed above it.
+
 Usage:
   python scripts/failure_gallery.py --run results/main --exp sam3_box \
       --index data/processed/index.csv --k 4
@@ -24,6 +28,7 @@ import pandas as pd              # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from btxrd import data as D      # noqa: E402
+from btxrd.results import saved_variant, variant_label  # noqa: E402
 
 
 def crop_box(gt, pred, pad=0.6):
@@ -50,7 +55,7 @@ def panel(ax, r, run, exp):
         cv2.drawContours(rgb, cs, -1, col, max(1, (y1 - y0) // 200))
     ax.imshow(rgb)
     try:
-        pr = json.loads(r.prompt) if isinstance(r.prompt, str) else {}
+        pr = json.loads(r.get("prompt")) if isinstance(r.get("prompt"), str) else {}   # text: no prompt column
     except json.JSONDecodeError:
         pr = {}
     for b in pr.get("boxes", []):
@@ -75,13 +80,15 @@ def main():
     args = ap.parse_args()
 
     df = pd.read_csv(Path(args.run) / f"{args.exp}.csv")
+    saved = saved_variant(df)
     df = df[df.is_tumor == 1]
     if args.variant_filter:
-        df = df.query(args.variant_filter)
-    elif "select" in df:
-        df = df[df.select.isin(["score", "first"])]
-    elif "threshold" in df:
-        df = df[(df.threshold == df.threshold.iloc[0]) & (df.text == df.text.iloc[0])]
+        df = df.query(args.variant_filter).drop_duplicates("image_id")
+        print("WARNING: masks on disk belong to", variant_label(saved),
+              "- drawn masks may not match the Dice of the filtered variant")
+    else:
+        df = saved[saved.is_tumor == 1]
+        print("variant:", variant_label(saved))
     idx = pd.read_csv(args.index)
     d = df.merge(idx.drop(columns=[c for c in ["is_tumor"] if c in idx]), on="image_id", how="left")
     q_area = d.rel_area_pct.quantile(1 / 3)
@@ -105,7 +112,7 @@ def main():
                 ax.axis("off")
         axes[i, 0].text(-0.08, 0.5, name, transform=axes[i, 0].transAxes, rotation=90,
                         va="center", ha="right", fontsize=9, weight="bold")
-    fig.suptitle(f"{args.exp}: GT (xanh lá) vs dự đoán (đỏ), prompt (vàng)", fontsize=10)
+    fig.suptitle(f"{args.exp} [{variant_label(df)}]: GT (xanh lá) vs dự đoán (đỏ), prompt (vàng)", fontsize=10)
     fig.tight_layout()
     p = out / f"gallery_{args.exp}.png"
     fig.savefig(p, dpi=170)

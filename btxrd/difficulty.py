@@ -35,7 +35,7 @@ def size_features(mask: np.ndarray) -> dict:
             "eq_diam_px": float(2 * np.sqrt(a / np.pi))}
 
 
-def boundary_features(gray: np.ndarray, mask: np.ndarray) -> dict:
+def boundary_features(gray: np.ndarray, mask: np.ndarray, img_std: float | None = None) -> dict:
     m = mask.astype(bool)
     eq_d = 2 * np.sqrt(m.sum() / np.pi)
     r = int(max(3, round(0.08 * eq_d)))
@@ -50,7 +50,8 @@ def boundary_features(gray: np.ndarray, mask: np.ndarray) -> dict:
     gy = cv2.Sobel(gs, cv2.CV_32F, 0, 1, ksize=3)
     mag = np.hypot(gx, gy)
     contour = m & ~ndi.binary_erosion(m)
-    grad = float(mag[contour].mean() / (g.std() + 1e-6)) if contour.any() else 0.0
+    std = img_std if img_std is not None else g.std()
+    grad = float(mag[contour].mean() / (std + 1e-6)) if contour.any() else 0.0
     return {"edge_contrast": float(fisher), "edge_gradient": grad,
             "inner_mean": float(mi), "outer_mean": float(mo)}
 
@@ -101,8 +102,28 @@ def cortex_features(gray: np.ndarray, mask: np.ndarray, band_frac: float = 0.05,
             "juxtacortical": int(cortex_frac >= cortex_thr or outside_frac >= outside_thr)}
 
 
-def all_features(gray: np.ndarray, mask: np.ndarray) -> dict:
+def all_features(gray: np.ndarray, mask: np.ndarray, max_side: int = 768) -> dict:
+    """All descriptors. Size is measured at full resolution; boundary/cortex
+    descriptors are computed on a ROI around the lesion (margin = 1x its bbox,
+    the same ROI the cortex heuristic needs) down-scaled so its longer side is
+    <= ``max_side`` px. This makes them ~10-50x faster on 2-3k px radiographs;
+    both are relative measures (rings/bands scale with lesion size) so the
+    down-scaling barely changes them. Small lesions are never down-scaled."""
     out = size_features(mask)
-    out.update(boundary_features(gray, mask))
-    out.update(cortex_features(gray, mask))
+    h, w = gray.shape
+    ys, xs = np.where(mask)
+    bh, bw = ys.max() - ys.min() + 1, xs.max() - xs.min() + 1
+    y0, y1 = max(0, ys.min() - bh), min(h, ys.max() + 1 + bh)
+    x0, x1 = max(0, xs.min() - bw), min(w, xs.max() + 1 + bw)
+    g, m = gray[y0:y1, x0:x1], mask[y0:y1, x0:x1].astype(bool)
+    s = min(1.0, max_side / max(g.shape))
+    if s < 1.0:
+        size = (max(1, int(round(g.shape[1] * s))), max(1, int(round(g.shape[0] * s))))
+        g = cv2.resize(g, size, interpolation=cv2.INTER_AREA)
+        m = cv2.resize(m.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
+        if not m.any():
+            m = cv2.resize(mask[y0:y1, x0:x1].astype(np.uint8), size, interpolation=cv2.INTER_LINEAR) > 0
+    out.update(boundary_features(g, m, img_std=float(gray.std())))
+    out.update(cortex_features(g, m))
+    out["feat_scale"] = s
     return out

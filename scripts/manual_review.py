@@ -38,7 +38,8 @@ def main():
     a = ap.parse_args()
     if a.cmd == "export":
         idx = pd.read_csv(a.index)
-        d = idx[idx.has_mask == 1].sample(n=a.n, random_state=a.seed)
+        cand = idx[idx.has_mask == 1]
+        d = cand.sample(n=min(a.n, len(cand)), random_state=a.seed)
         out = Path(a.review).parent
         (out / "crops").mkdir(parents=True, exist_ok=True)
         q = idx[idx.has_mask == 1].edge_contrast.quantile(1 / 3)

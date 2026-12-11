@@ -1,37 +1,6 @@
-
-# Dataset and results
 data/
 results/
-
-# Python
 __pycache__/
-*.py[cod]
-*.pyo
-
-# Virtual environments
-venv/
-.venv/
-env/
-
-# Jupyter Notebook
+*.pyc
 .ipynb_checkpoints/
-
-# Model weights and checkpoints
-*.pth
-*.pt
-*.ckpt
-*.safetensors
-
-# Environment variables and secrets
-.env
-.env.*
-
-# macOS
-.DS_Store
-
-# IDE
-.vscode/
-.idea/
-
-# Logs
-*.log
+*.zip

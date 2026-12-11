@@ -1,0 +1,36 @@
+# OPTIONAL extra baselines (not run for the report). Same run_name as main.yaml, so their
+# CSVs land in results/main and summarize.py puts them in the same tables.
+run_name: main
+out_dir: results
+seed: 42
+dtype: float32          # bfloat16 halves memory on A100/L4; keep float32 on T4
+preproc: none           # none | clahe | equalize
+save_masks: true        # needed by failure_gallery.py
+data:
+  index: data/processed/index.csv
+  limit: null           # e.g. 200 for a quick run; null = all tumor images with masks
+  normals_for_text: 300 # normal radiographs used to measure text-prompt false positives
+
+experiments:
+  - name: sam1_point
+    model: sam1_pvs
+    prompt: point
+    n_pos: 1
+    strategy: center
+    multimask: true
+    selects: [score]
+  - name: sam1_box
+    model: sam1_pvs
+    prompt: box
+    multimask: true
+    selects: [score]
+  - name: medsam_box          # medical-domain SAM, box only
+    model: medsam
+    prompt: box
+    multimask: false
+  - name: gdino_sam2_text     # Grounded-SAM 2: text baseline
+    model: gdino_sam2
+    prompt: text
+    texts: ["bone tumor"]
+    thresholds: [0.1, 0.3, 0.5]
+    modes: [all, top1]

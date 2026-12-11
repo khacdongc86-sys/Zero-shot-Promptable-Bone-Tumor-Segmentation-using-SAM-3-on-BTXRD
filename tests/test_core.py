@@ -81,6 +81,18 @@ def test_difficulty_runs():
     assert F.cortex_features(g, m)["cortex_frac"] > F.cortex_features(g, c)["cortex_frac"]
 
 
+
+def test_saved_variant_matches_first_rows():
+    import pandas as pd
+    from btxrd.results import saved_variant
+    df = pd.DataFrame({"image_id": ["a", "a", "b", "b"], "is_tumor": 1,
+                       "text": ["t", "t", "t", "t"], "threshold": [0.1, 0.3, 0.1, 0.3],
+                       "mode": ["all", "all", "all", "all"], "dice": [0.1, 0.2, 0.3, 0.4]})
+    s = saved_variant(df)
+    assert list(s.image_id) == ["a", "b"] and (s.threshold == 0.1).all()
+    pv = pd.DataFrame({"image_id": ["a", "a"], "is_tumor": 1, "select": ["score", "oracle"], "dice": [0.3, 0.9]})
+    assert saved_variant(pv).dice.tolist() == [0.3]
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

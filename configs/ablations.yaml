@@ -8,7 +8,7 @@ preproc: none
 save_masks: false
 data:
   index: data/processed/index.csv
-  limit: 600            # stratified-free random subset; set null for all images
+  limit: 240            # random subset (seed 42) used in the report; null = all images
   normals_for_text: 300
 
 experiments:

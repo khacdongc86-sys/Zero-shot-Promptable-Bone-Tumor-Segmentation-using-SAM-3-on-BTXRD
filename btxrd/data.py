@@ -48,7 +48,7 @@ def find_dataset_dirs(root: str | Path) -> dict:
     root = Path(root)
     img_dir = ann_dir = xlsx = None
     for p in sorted(root.rglob("*")):
-        if p.name.startswith(("._", "__MACOSX")) or "__MACOSX" in p.parts:
+        if p.name.startswith(("._", "~$", "__MACOSX")) or "__MACOSX" in p.parts:
             continue
         name = p.name.lower()
         if p.is_dir() and img_dir is None and name in {"images", "image", "imgs"}:

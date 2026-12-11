@@ -1,4 +1,6 @@
-# Main comparison: SAM 3 vs baselines with the three prompt types.
+# Main comparison (results reported): SAM 3 with point / box / text vs SAM 2.1 point / box.
+# Extra baselines (SAM ViT-H, MedSAM, Grounding-DINO + SAM 2.1) are in extra_baselines.yaml
+# (not run for the report because of the Colab GPU budget).
 run_name: main
 out_dir: results
 seed: 42
@@ -47,25 +49,3 @@ experiments:
     prompt: box
     multimask: true
     selects: [score]
-  - name: sam1_point
-    model: sam1_pvs
-    prompt: point
-    n_pos: 1
-    strategy: center
-    multimask: true
-    selects: [score]
-  - name: sam1_box
-    model: sam1_pvs
-    prompt: box
-    multimask: true
-    selects: [score]
-  - name: medsam_box          # medical-domain SAM, box only
-    model: medsam
-    prompt: box
-    multimask: false
-  - name: gdino_sam2_text     # Grounded-SAM 2: text baseline
-    model: gdino_sam2
-    prompt: text
-    texts: ["bone tumor"]
-    thresholds: [0.1, 0.3, 0.5]
-    modes: [all, top1]

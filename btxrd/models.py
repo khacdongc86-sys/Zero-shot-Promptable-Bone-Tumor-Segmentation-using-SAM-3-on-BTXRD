@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import cv2
 import numpy as np
 
 CKPT = {
@@ -82,6 +83,7 @@ class HFPVS:
         self.ckpt = ckpt
         self._cache_key = None
         self._cache_emb = None
+        self._cache_ok = True
 
     def _embeddings(self, image: np.ndarray, key):
         """Cache image embeddings so many prompts on one image cost one encoder pass."""
@@ -111,7 +113,7 @@ class HFPVS:
         inputs = self.processor(images=image, return_tensors="pt", **kw).to(self.device)
         if "pixel_values" in inputs:
             inputs["pixel_values"] = inputs["pixel_values"].to(self.dtype)
-        emb = self._embeddings(image, cache_key) if cache_key is not None else None
+        emb = self._embeddings(image, cache_key) if (cache_key is not None and self._cache_ok) else None
         fw = dict(inputs)
         if emb is not None:
             fw.pop("pixel_values", None)
@@ -122,6 +124,7 @@ class HFPVS:
             except Exception:  # embeddings path not supported -> plain full forward pass
                 if emb is None:
                     raise
+                self._cache_ok = False   # never try again -> no double encoder pass
                 self._cache_key = None
                 out = self.model(**inputs, multimask_output=multimask)
         pm = out.pred_masks.float().cpu()
@@ -143,6 +146,9 @@ class HFPVS:
 # Text family
 # --------------------------------------------------------------------------
 class Sam3Text:
+    POST_MAX_SIDE = 768    # masks are predicted at low res anyway; keeps post-processing < ~1.5 GB
+    MAX_DET = 20           # BTXRD images have 1-few lesions; 20 queries is plenty
+
     def __init__(self, ckpt: str | None = None, device: str | None = None, dtype: str = "float32"):
         import torch
         import transformers as tf
@@ -153,24 +159,43 @@ class Sam3Text:
         self.processor = tf.Sam3Processor.from_pretrained(ckpt)
         self.ckpt = ckpt
 
-    def predict(self, image: np.ndarray, text: str, mask_threshold: float = 0.5) -> TextOutput:
+    def predict(self, image: np.ndarray, text: str, mask_threshold: float = 0.5,
+                cache_key=None) -> TextOutput:
+        """Vision features are computed once per (image, preproc) and reused for every
+        text prompt (HF "efficient multi-prompt inference")."""
         import torch
-        inputs = self.processor(images=image, text=text, return_tensors="pt").to(self.device)
-        if "pixel_values" in inputs:
-            inputs["pixel_values"] = inputs["pixel_values"].to(self.dtype)
+        if cache_key is None or cache_key != getattr(self, "_key", None):
+            img_inputs = self.processor(images=image, return_tensors="pt").to(self.device)
+            with torch.no_grad():
+                self._vis = self.model.get_vision_features(
+                    pixel_values=img_inputs.pixel_values.to(self.dtype))
+            self._sizes = img_inputs.get("original_sizes").tolist()
+            self._key = cache_key
+        text_inputs = self.processor(text=text, return_tensors="pt").to(self.device)
         with torch.no_grad():
-            out = self.model(**inputs)
-        # threshold=0 keeps every query; score filtering is done later so that a
-        # whole threshold sweep costs one forward pass.
+            out = self.model(vision_embeds=self._vis, **text_inputs)
+        # Memory-safe post-processing (fix for CUDA OOM on 2-3k px radiographs):
+        # threshold=0 keeps all ~200 queries so that a whole threshold sweep costs one
+        # forward pass, but up-sampling 200 masks to full resolution (and casting to
+        # int64) needs 5-12 GB. So: (1) post-process at <= POST_MAX_SIDE px,
+        # (2) keep only the MAX_DET highest-scoring queries, (3) up-sample those few
+        # masks to the original size on the CPU.
+        h, w = self._sizes[0]
+        sc = min(1.0, self.POST_MAX_SIDE / max(h, w))
+        small = [[max(1, int(round(h * sc))), max(1, int(round(w * sc)))]]
         res = self.processor.post_process_instance_segmentation(
-            out, threshold=0.0, mask_threshold=mask_threshold,
-            target_sizes=inputs.get("original_sizes").tolist())[0]
-        h, w = image.shape[:2]
+            out, threshold=0.0, mask_threshold=mask_threshold, target_sizes=small)[0]
+        del out
         if len(res["masks"]) == 0:
             return TextOutput(np.zeros((0, h, w), bool), np.zeros(0), np.zeros((0, 4)))
-        return TextOutput(masks=res["masks"].cpu().numpy().astype(bool),
-                          scores=res["scores"].float().cpu().numpy(),
-                          boxes=res["boxes"].float().cpu().numpy())
+        scores = res["scores"].float().cpu().numpy()
+        keep = np.argsort(-scores)[: self.MAX_DET]
+        small_masks = res["masks"][torch.as_tensor(keep, device=res["masks"].device)].to(torch.uint8).cpu().numpy()
+        boxes = res["boxes"].float().cpu().numpy()[keep] / sc
+        del res
+        masks = np.stack([cv2.resize(m * 255, (w, h), interpolation=cv2.INTER_LINEAR) > 127
+                          for m in small_masks])
+        return TextOutput(masks=masks, scores=scores[keep], boxes=boxes)
 
 
 class GDinoSam2:
@@ -185,7 +210,8 @@ class GDinoSam2:
         self.box_threshold = box_threshold
         self.ckpt = f'{CKPT["gdino"]}+{CKPT["sam2_pvs"]}'
 
-    def predict(self, image: np.ndarray, text: str, mask_threshold: float = 0.5) -> TextOutput:
+    def predict(self, image: np.ndarray, text: str, mask_threshold: float = 0.5,
+                cache_key=None) -> TextOutput:
         import torch
         h, w = image.shape[:2]
         q = text.lower().strip()
@@ -239,7 +265,7 @@ class DummyPVS:
 class DummyText:
     ckpt = "dummy"
 
-    def predict(self, image, text, mask_threshold=0.5):
+    def predict(self, image, text, mask_threshold=0.5, cache_key=None):
         h, w = image.shape[:2]
         g = image[..., 0]
         m = g > np.percentile(g, 97)
